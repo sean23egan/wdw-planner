@@ -43,6 +43,8 @@ interface AppState {
   removeBudgetCategory: (id: string) => void;
   addExpense: (expense: Expense) => void;
   removeExpense: (id: string) => void;
+  toggleCategoryPaid: (id: string) => void;
+  setCategoryPaidAmount: (id: string, totalPaid: number) => void;
 
   addReservation: (res: Reservation) => void;
   updateReservation: (id: string, updates: Partial<Reservation>) => void;
@@ -212,6 +214,68 @@ export const useStore = create<AppState>()(
         set((s) => ({ expenses: [...s.expenses, expense] })),
       removeExpense: (id) =>
         set((s) => ({ expenses: s.expenses.filter((e) => e.id !== id) })),
+      // One-tap paid toggle. Marking paid logs an expense for whatever is still
+      // unpaid so totals stay accurate; un-marking removes that auto expense.
+      toggleCategoryPaid: (id) =>
+        set((s) => {
+          const cat = s.budgetCategories.find((c) => c.id === id);
+          if (!cat) return {};
+          const budgetCategories = s.budgetCategories.map((c) =>
+            c.id === id ? { ...c, paidOff: !cat.paidOff, paymentMethod: cat.paidOff ? undefined : c.paymentMethod } : c
+          );
+          if (cat.paidOff) {
+            return {
+              budgetCategories,
+              expenses: s.expenses.filter((e) => !(e.categoryId === id && e.autoPaid)),
+            };
+          }
+          const spent = s.expenses
+            .filter((e) => e.categoryId === id)
+            .reduce((sum, e) => sum + e.amount, 0);
+          const remaining = Math.round((cat.plannedAmount - spent) * 100) / 100;
+          const expenses =
+            remaining > 0
+              ? [
+                  ...s.expenses,
+                  {
+                    id: generateId(),
+                    categoryId: id,
+                    amount: remaining,
+                    date: new Date().toISOString().split('T')[0],
+                    description: `${cat.name} — paid in full`,
+                    autoPaid: true,
+                  },
+                ]
+              : s.expenses;
+          return { budgetCategories, expenses };
+        }),
+      // Set what was actually paid for a checked-off category (total across all of
+      // its expenses). Adjusts only the auto "paid in full" expense.
+      setCategoryPaidAmount: (id, totalPaid) =>
+        set((s) => {
+          const cat = s.budgetCategories.find((c) => c.id === id);
+          if (!cat) return {};
+          const others = s.expenses
+            .filter((e) => e.categoryId === id && !e.autoPaid)
+            .reduce((sum, e) => sum + e.amount, 0);
+          const autoAmount = Math.round((totalPaid - others) * 100) / 100;
+          const rest = s.expenses.filter((e) => !(e.categoryId === id && e.autoPaid));
+          const existing = s.expenses.find((e) => e.categoryId === id && e.autoPaid);
+          if (autoAmount <= 0) return { expenses: rest };
+          return {
+            expenses: [
+              ...rest,
+              {
+                id: existing?.id ?? generateId(),
+                categoryId: id,
+                amount: autoAmount,
+                date: existing?.date ?? new Date().toISOString().split('T')[0],
+                description: `${cat.name} — paid`,
+                autoPaid: true,
+              },
+            ],
+          };
+        }),
 
       addReservation: (res) =>
         set((s) => ({ reservations: [...s.reservations, res] })),
