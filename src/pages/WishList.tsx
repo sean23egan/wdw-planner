@@ -1,7 +1,9 @@
-import { useState } from 'react';
-import { Plus, Trash2, ThumbsUp, Minus, ThumbsDown, Star, Utensils, MoreHorizontal } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Plus, Trash2, ThumbsUp, Minus, ThumbsDown, Star, Utensils, MoreHorizontal, SlidersHorizontal } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { generateId } from '../utils/ids';
+import { ATTRACTIONS } from '../data/attractions';
+import { RESTAURANTS } from '../data/restaurants';
 import type { Park, WishListItem } from '../types';
 
 const PARKS: Park[] = ['Magic Kingdom', 'EPCOT', 'Hollywood Studios', 'Animal Kingdom'];
@@ -11,6 +13,20 @@ const TYPE_META = {
   dining:     { label: 'Dining',     icon: <Utensils size={13} />, color: 'bg-orange-100 text-orange-700' },
   other:      { label: 'Other',      icon: <MoreHorizontal size={13} />, color: 'bg-gray-100 text-gray-600' },
 };
+
+type Suggestion = { key: string; name: string; type: WishListItem['type']; park?: Park; detail: string };
+
+// Everything we know about, so typing a few letters can auto-fill type + park.
+const SUGGESTIONS: Suggestion[] = [
+  ...ATTRACTIONS.map((a) => ({ key: `a-${a.id}`, name: a.name, type: 'attraction' as const, park: a.park, detail: a.park })),
+  ...RESTAURANTS.map((r) => ({
+    key: `r-${r.id}`,
+    name: r.name,
+    type: 'dining' as const,
+    park: (PARKS as string[]).includes(r.location) ? (r.location as Park) : undefined,
+    detail: r.location,
+  })),
+];
 
 const VOTE_STYLES = {
   yes:   { active: 'bg-green-500 text-white border-green-500',   icon: <ThumbsUp size={13} />,   label: '👍 Yes' },
@@ -33,6 +49,35 @@ export default function WishList() {
   const [showForm, setShowForm] = useState(false);
   const [filterType, setFilterType] = useState<WishListItem['type'] | 'all'>('all');
   const [votingAs, setVotingAs] = useState<string>(partyMembers[0]?.id ?? '');
+
+  // Quick add: one box, suggestions as you type, Enter to add.
+  const [quickText, setQuickText] = useState('');
+  const [justAdded, setJustAdded] = useState<string | null>(null);
+  const quickMatches = useMemo(() => {
+    const q = quickText.trim().toLowerCase();
+    if (q.length < 2) return [];
+    const existing = new Set(wishListItems.map((i) => i.name.toLowerCase()));
+    return SUGGESTIONS
+      .filter((sug) => sug.name.toLowerCase().includes(q) && !existing.has(sug.name.toLowerCase()))
+      .sort((a, b) => Number(!a.name.toLowerCase().startsWith(q)) - Number(!b.name.toLowerCase().startsWith(q)))
+      .slice(0, 6);
+  }, [quickText, wishListItems]);
+
+  const quickAdd = (sug?: Suggestion) => {
+    const name = (sug?.name ?? quickText).trim();
+    if (!name) return;
+    const exact = sug ?? SUGGESTIONS.find((x) => x.name.toLowerCase() === name.toLowerCase());
+    addWishListItem({
+      id: generateId(),
+      name: exact?.name ?? name,
+      type: exact?.type ?? 'other',
+      park: exact?.park,
+      votes: [],
+    });
+    setQuickText('');
+    setJustAdded(exact?.name ?? name);
+    setTimeout(() => setJustAdded(null), 2000);
+  };
 
   const handleAdd = () => {
     if (!newName.trim()) return;
@@ -69,12 +114,55 @@ export default function WishList() {
           <h1 className="text-2xl font-bold text-gray-800">Group Wish List</h1>
           <p className="text-sm text-gray-500 mt-0.5">Add must-dos and let everyone vote. Sorted by group enthusiasm.</p>
         </div>
-        <button
-          onClick={() => setShowForm(true)}
-          className="flex items-center gap-1.5 bg-blue-700 text-white rounded-xl px-4 py-2 text-sm font-semibold hover:bg-blue-800"
-        >
-          <Plus size={16} /> Add
-        </button>
+      </div>
+
+      {/* Quick add */}
+      <div className="bg-white rounded-xl shadow-sm p-3 space-y-2">
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={quickText}
+            onChange={(e) => setQuickText(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter') quickAdd(quickMatches[0]?.name.toLowerCase() === quickText.trim().toLowerCase() ? quickMatches[0] : undefined); }}
+            placeholder="Add a ride, restaurant, or anything…"
+            aria-label="Quick add to wish list"
+            className="flex-1 min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+          <button
+            onClick={() => quickAdd()}
+            disabled={!quickText.trim()}
+            className="flex items-center gap-1 bg-blue-700 text-white rounded-lg px-3 py-2 text-sm font-semibold hover:bg-blue-800 disabled:opacity-50"
+          >
+            <Plus size={16} /> Add
+          </button>
+          <button
+            onClick={() => { setNewName(quickText); setShowForm((v) => !v); }}
+            title="More options (type, park, notes)"
+            aria-label="More options"
+            className="text-gray-400 hover:text-blue-600 px-1"
+          >
+            <SlidersHorizontal size={18} />
+          </button>
+        </div>
+        {quickMatches.length > 0 && (
+          <div className="flex flex-col divide-y divide-gray-100 border border-gray-100 rounded-lg">
+            {quickMatches.map((sug) => (
+              <button
+                key={sug.key}
+                onClick={() => quickAdd(sug)}
+                className="flex items-center gap-2 px-3 py-2 text-left text-sm hover:bg-blue-50"
+              >
+                <span className={`text-xs px-1.5 py-0.5 rounded-full flex items-center gap-1 ${TYPE_META[sug.type].color}`}>
+                  {TYPE_META[sug.type].icon}
+                </span>
+                <span className="flex-1 truncate text-gray-800">{sug.name}</span>
+                <span className="text-xs text-gray-400 truncate">{sug.detail}</span>
+                <Plus size={14} className="text-blue-600 shrink-0" />
+              </button>
+            ))}
+          </div>
+        )}
+        {justAdded && <div className="text-xs text-green-600">✓ Added “{justAdded}”</div>}
       </div>
 
       {/* Voting as selector */}

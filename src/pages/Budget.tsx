@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Plus, Trash2, Edit2, Check, X, CreditCard, RotateCcw, PiggyBank } from 'lucide-react';
+import { Plus, Trash2, Edit2, Check, X, CreditCard, RotateCcw, PiggyBank, CheckCircle2, Circle } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, PieChart, Pie, Legend,
 } from 'recharts';
 import { useStore, isDefaultBudgetCategory } from '../store/useStore';
 import { generateId } from '../utils/ids';
+import PaidAmountInput from '../components/PaidAmountInput';
 import { parkDayDisplay, travelTagLabel } from '../utils/parkDay';
 import { totalPlanned, formatCurrency } from '../utils/budget';
 import { formatDate, tripDateRange } from '../utils/dates';
@@ -27,6 +28,8 @@ export default function Budget() {
   const restoreMissingBudgetCategories = useStore((s) => s.restoreMissingBudgetCategories);
   const addExpense = useStore((s) => s.addExpense);
   const removeExpense = useStore((s) => s.removeExpense);
+  const toggleCategoryPaid = useStore((s) => s.toggleCategoryPaid);
+  const setCategoryPaidAmount = useStore((s) => s.setCategoryPaidAmount);
 
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
   const [editPlanned, setEditPlanned] = useState('');
@@ -47,9 +50,31 @@ export default function Budget() {
     ])
   );
 
-  // A category is automatically "paid off" once its logged expenses cover its planned amount.
-  const isCatPaidOff = (c: { id: string; plannedAmount: number }) =>
+  // A category is "paid off" when checked off manually, or automatically once
+  // its logged expenses cover its planned amount.
+  const isPaidByExpenses = (c: { id: string; plannedAmount: number }) =>
     c.plannedAmount > 0 && (catActuals[c.id] ?? 0) >= c.plannedAmount;
+  const isCatPaidOff = (c: { id: string; plannedAmount: number; paidOff: boolean }) =>
+    c.paidOff || isPaidByExpenses(c);
+
+  const PaidCheckbox = ({ cat, size = 22 }: { cat: typeof budgetCategories[number]; size?: number }) => {
+    const paid = isCatPaidOff(cat);
+    // Paid purely through logged expenses: un-checking wouldn't change anything.
+    const locked = paid && !cat.paidOff;
+    return (
+      <button
+        type="button"
+        onClick={() => { if (!locked) toggleCategoryPaid(cat.id); }}
+        disabled={locked}
+        aria-pressed={paid}
+        aria-label={paid ? `${cat.name} is paid — tap to undo` : `Mark ${cat.name} as paid`}
+        title={locked ? 'Paid through logged expenses' : paid ? 'Tap to mark unpaid' : 'Tap to mark paid'}
+        className={`shrink-0 transition-colors ${paid ? 'text-green-600' : 'text-gray-300 hover:text-green-500'} ${locked ? 'cursor-default' : ''}`}
+      >
+        {paid ? <CheckCircle2 size={size} /> : <Circle size={size} />}
+      </button>
+    );
+  };
 
   const planned = totalPlanned(budgetCategories);
   const actual = Object.values(catActuals).reduce((a, b) => a + b, 0);
@@ -194,6 +219,36 @@ export default function Budget() {
                 <span className={stillOwed > 0 ? 'text-amber-600' : 'text-green-700'}>{formatCurrency(stillOwed)}</span>
               </div>
             </div>
+
+            {budgetCategories.some((c) => c.plannedAmount > 0) && (
+              <div className="border-t pt-3">
+                <div className="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-1">Tap to mark paid</div>
+                <ul className="divide-y divide-gray-100">
+                  {budgetCategories.filter((c) => c.plannedAmount > 0).map((c) => {
+                    const paid = isCatPaidOff(c);
+                    return (
+                      <li key={c.id} className="flex items-center gap-x-3 gap-y-1 py-2 flex-wrap">
+                        <PaidCheckbox cat={c} />
+                        <span className={`flex-1 text-sm truncate ${paid ? 'text-gray-400 line-through' : 'text-gray-700'}`}>
+                          {c.icon && <span className="mr-1">{c.icon}</span>}{c.name}
+                        </span>
+                        <span className={`text-sm font-medium ${paid ? 'text-green-600' : 'text-gray-700'}`}>{formatCurrency(c.plannedAmount)}</span>
+                        {c.paidOff && (
+                          <div className="basis-full pl-9 flex justify-start">
+                            <PaidAmountInput
+                              value={catActuals[c.id] ?? 0}
+                              onCommit={(amt) => setCategoryPaidAmount(c.id, amt)}
+                              paymentMethod={c.paymentMethod}
+                              onPaymentMethodChange={(m) => updateBudgetCategory(c.id, { paymentMethod: m })}
+                            />
+                          </div>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
           </div>
 
           {/* Savings tracker */}
@@ -294,6 +349,7 @@ export default function Budget() {
               <div key={cat.id} className={`bg-white rounded-xl shadow-sm p-4 border ${isOver ? 'border-red-200' : isPaid ? 'border-green-200' : 'border-transparent'}`}>
                 <div className="flex items-center justify-between mb-2">
                   <div className="flex items-center gap-2 flex-1 min-w-0">
+                    <PaidCheckbox cat={cat} />
                     {cat.icon && <span>{cat.icon}</span>}
                     <span className="font-semibold text-gray-800 truncate">{cat.name}</span>
                     {isOver ? (
@@ -357,9 +413,16 @@ export default function Budget() {
                       <span className="text-red-500 ml-2">Over by {formatCurrency(catActual - cat.plannedAmount)}</span>
                     )}
                   </div>
-                  {isPaid && !isOver && (
+                  {cat.paidOff ? (
+                    <PaidAmountInput
+                      value={catActual}
+                      onCommit={(amt) => setCategoryPaidAmount(cat.id, amt)}
+                      paymentMethod={cat.paymentMethod}
+                      onPaymentMethodChange={(m) => updateBudgetCategory(cat.id, { paymentMethod: m })}
+                    />
+                  ) : isPaid && !isOver ? (
                     <span className="text-xs px-2 py-0.5 rounded bg-green-100 text-green-700 font-medium">✓ Paid off</span>
-                  )}
+                  ) : null}
                 </div>
               </div>
             );

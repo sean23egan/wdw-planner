@@ -151,6 +151,8 @@ export interface BudgetCategory {
   plannedAmount: number;
   actualAmount: number;
   paidOff: boolean;
+  /** How it was paid, set when checked off as paid. */
+  paymentMethod?: string;
   notes?: string;
   icon?: string;
 }
@@ -161,6 +163,8 @@ export interface Expense {
   amount: number;
   date: string;
   description: string;
+  /** Created automatically by the one-tap "Mark paid" checkbox. */
+  autoPaid?: boolean;
 }
 
 export interface PackingItem {
