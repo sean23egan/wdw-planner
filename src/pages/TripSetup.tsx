@@ -209,6 +209,7 @@ export default function TripSetup() {
   const [golfRounds, setGolfRounds] = useState<GolfTier[]>(trip?.golfRounds ?? []);
   const [snackBudget, setSnackBudget] = useState((trip?.snackBudget ?? 0).toString());
   const [souvenirBudget, setSouvenirBudget] = useState((trip?.souvenirBudget ?? 0).toString());
+  const [giftCardBalance, setGiftCardBalance] = useState(trip?.giftCardBalance ? trip.giftCardBalance.toString() : '');
   const [saved, setSaved] = useState(false);
   const [localParkDays, setLocalParkDays] = useState<ParkDay[]>([]);
   const [shareEmail, setShareEmail] = useState('');
@@ -374,7 +375,7 @@ export default function TripSetup() {
       overallBudget,
       resortName: resort,
       notes,
-      giftCardBalance: trip?.giftCardBalance,
+      giftCardBalance: Math.max(0, parseFloat(giftCardBalance) || 0),
       savedCash: trip?.savedCash,
       diningCounts,
       diningRates: Object.fromEntries(
@@ -1256,6 +1257,19 @@ export default function TripSetup() {
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
+        </div>
+
+        {/* Gift cards */}
+        <div>
+          <label className="block text-sm font-medium text-gray-700 mb-1">🎁 Disney gift card balance $</label>
+          <input
+            type="number" min="0" step="0.01" inputMode="decimal" value={giftCardBalance}
+            aria-label="Disney gift card balance"
+            onChange={(e) => setGiftCardBalance(e.target.value)}
+            placeholder="0"
+            className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+          />
+          <p className="text-xs text-gray-500 mt-1">Total on all your gift cards. When you mark something paid with “Gift card” on the Budget page, it's taken off this balance.</p>
         </div>
       </div>
 
