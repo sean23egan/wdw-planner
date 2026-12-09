@@ -609,9 +609,9 @@ export default function TripSetup() {
                     value={member.name}
                     onChange={(e) => updateMember(member.id, 'name', e.target.value)}
                     placeholder="Name"
-                    className="flex-1 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                    className="flex-1 min-w-0 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
                   />
-                  <div className="relative w-36 shrink-0">
+                  <div className="relative w-32 sm:w-36 shrink-0">
                     <select
                       value={member.role}
                       onChange={(e) => updateMember(member.id, 'role', e.target.value)}
@@ -623,7 +623,12 @@ export default function TripSetup() {
                     </select>
                     <ChevronDown size={13} className="absolute right-2 top-1/2 -translate-y-1/2 text-gray-400 pointer-events-none" />
                   </div>
-                  <button onClick={() => removeMember(member.id)} className="text-red-400 hover:text-red-600 p-1 shrink-0">
+                  <button
+                    onClick={() => removeMember(member.id)}
+                    className="text-red-400 hover:text-red-600 p-1 shrink-0"
+                    aria-label={`Remove ${member.name || 'party member'}`}
+                    title="Remove from party"
+                  >
                     <Trash2 size={16} />
                   </button>
                 </div>
