@@ -215,11 +215,13 @@ export const useStore = create<AppState>()(
           const twin = cat && s.budgetCategories.find(
             (c) => c.id !== id && c.name.trim().toLowerCase() === cat.name.trim().toLowerCase()
           );
+          // Otherwise its expenses go with it, so totals don't count spending
+          // from a category that no longer exists.
           return {
             budgetCategories: s.budgetCategories.filter((c) => c.id !== id),
             expenses: twin
               ? s.expenses.map((e) => (e.categoryId === id ? { ...e, categoryId: twin.id } : e))
-              : s.expenses,
+              : s.expenses.filter((e) => e.categoryId !== id),
           };
         }),
       addExpense: (expense) =>

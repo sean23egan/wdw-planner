@@ -11,6 +11,7 @@ import { supabase } from '../lib/supabase';
 export default function Settings() {
   const { user } = useAuth();
   const trip = useStore((s) => s.trip);
+  const budgetCategories = useStore((s) => s.budgetCategories);
   const setTrip = useStore((s) => s.setTrip);
   const tripSummaries = useStore((s) => s.tripSummaries);
   const createNewTrip = useStore((s) => s.createNewTrip);
@@ -378,7 +379,7 @@ export default function Settings() {
             <div className="flex justify-between">
               <span className="text-gray-500">Budget</span>
               <span className="font-medium text-gray-800">
-                {new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(trip.overallBudget)}
+                {new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(budgetCategories.reduce((sum, c) => sum + c.plannedAmount, 0))}
               </span>
             </div>
           </div>

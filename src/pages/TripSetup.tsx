@@ -325,43 +325,16 @@ export default function TripSetup() {
     if (!name || !startDate || !endDate) return;
 
     const tripId = trip?.id ?? generateId();
-    const round = (n: number) => Math.round(n);
-    const diningEst = computeDiningEstimate(partyMembers, diningCounts);
-    const llEst = computeLLEstimate(partyMembers, localParkDays);
 
-    // Each questionnaire-driven category: canonical id, display, amount, and whether to
-    // overwrite even when the amount is 0 (toggle categories own their value outright).
-    const catUpdates: { id: string; name: string; icon: string; amount: number; writeZero: boolean; match: (c: { id: string; name: string }) => boolean }[] = [
-      { id: 'bc-tickets', name: 'Tickets/Passes', icon: '🎫', amount: round(ticketEstimate), writeZero: true, match: (c) => c.id === 'bc-tickets' || c.name.toLowerCase().includes('ticket') || c.name.toLowerCase().includes('pass') },
-      { id: 'bc-transport', name: 'Transportation', icon: '✈️', amount: round(transportEstimate), writeZero: false, match: (c) => c.id === 'bc-transport' || c.name.toLowerCase().includes('transport') },
-      { id: 'bc-dining', name: 'Dining', icon: '🍽️', amount: round(diningEst), writeZero: false, match: (c) => c.id === 'bc-dining' || c.name.toLowerCase().includes('dining') || c.name.toLowerCase().includes('food') },
-      { id: 'bc-ll', name: 'Lightning Lane', icon: '⚡', amount: round(llEst), writeZero: false, match: (c) => c.id === 'bc-ll' || c.name.toLowerCase().includes('lightning') },
-      { id: 'bc-groceries', name: 'Groceries', icon: '🛒', amount: round(groceryEstimate), writeZero: true, match: (c) => c.id === 'bc-groceries' || c.name.toLowerCase().includes('grocer') },
-      { id: 'bc-memory-maker', name: 'Memory Maker', icon: '📸', amount: round(memoryMakerEstimate), writeZero: true, match: (c) => c.id === 'bc-memory-maker' || c.name.toLowerCase().includes('memory') },
-      { id: 'bc-events', name: 'Special Events', icon: '🎉', amount: round(specialEventsEstimate), writeZero: true, match: (c) => c.id === 'bc-events' || c.name.toLowerCase().includes('event') },
-      { id: 'bc-golf', name: 'Golfing', icon: '⛳', amount: round(golfEstimate), writeZero: true, match: (c) => c.id === 'bc-golf' || c.name.toLowerCase().includes('golf') },
-      { id: 'bc-misc', name: 'Misc / Snacks', icon: '🍦', amount: round(snackEstimate), writeZero: true, match: (c) => c.id === 'bc-misc' || c.name.toLowerCase().includes('snack') || c.name.toLowerCase().includes('misc') },
-      { id: 'bc-gifts', name: 'Gifts/Souvenirs', icon: '🛍️', amount: round(souvenirEstimate), writeZero: true, match: (c) => c.id === 'bc-gifts' || c.name.toLowerCase().includes('souvenir') || c.name.toLowerCase().includes('gift') },
-    ];
+    const catUpdates = buildCatUpdates();
 
     const tDaysVal = Math.min(10, Math.max(1, parseInt(ticketDays) || 1));
     const store = useStore.getState();
-    const finalById: Record<string, number> = {};
-    budgetCategories.forEach((c) => { finalById[c.id] = c.plannedAmount; });
-
-    catUpdates.forEach((u) => {
-      const existing = budgetCategories.find(u.match);
-      const shouldWrite = u.amount > 0 || u.writeZero;
-      if (existing) {
-        if (shouldWrite) {
-          updateBudgetCategory(existing.id, { plannedAmount: u.amount });
-          finalById[existing.id] = u.amount;
-        }
-      } else if (u.amount > 0) {
-        store.addBudgetCategory({ id: u.id, name: u.name, plannedAmount: u.amount, actualAmount: 0, paidOff: false, icon: u.icon });
-        finalById[u.id] = u.amount;
-      }
-    });
+    const { finalById, updates, additions } = planCategoryAmounts(catUpdates);
+    updates.forEach((u) => updateBudgetCategory(u.id, { plannedAmount: u.amount }));
+    additions.forEach((u) =>
+      store.addBudgetCategory({ id: u.id, name: u.name, plannedAmount: u.amount, actualAmount: 0, paidOff: false, icon: u.icon })
+    );
 
     // Overall budget = live sum of every category's planned amount
     const overallBudget = Object.values(finalById).reduce((a, b) => a + b, 0);
@@ -431,17 +404,105 @@ export default function TripSetup() {
   const transportEstimate =
     transportLegCost(arrivalTransport, transportPax) + transportLegCost(departureTransport, transportPax);
 
-  // Live overall-budget preview: questionnaire estimates + any non-questionnaire
-  // categories already set elsewhere (Tickets, Lodging, custom).
-  const QUESTIONNAIRE_IDS = new Set(['bc-tickets', 'bc-transport', 'bc-dining', 'bc-ll', 'bc-groceries', 'bc-memory-maker', 'bc-events', 'bc-golf', 'bc-misc', 'bc-gifts']);
-  const otherCategoriesTotal = budgetCategories
-    .filter((c) => !QUESTIONNAIRE_IDS.has(c.id))
-    .reduce((s, c) => s + c.plannedAmount, 0);
+  type CatUpdate = { id: string; name: string; icon: string; amount: number; writeZero: boolean; detail?: string; match: (c: { id: string; name: string }) => boolean };
+
+  // Plain-English "how we got this number" for the budget breakdown.
+  const IRREGULAR: Record<string, string> = { person: 'people', category: 'categories', 'other category': 'other categories' };
+  const plural = (n: number, word: string) => `${n} ${n === 1 ? word : IRREGULAR[word] ?? word + 's'}`;
+  const people = Math.max(1, partyMembers.length);
+  const llPax = partyMembers.filter((m) => m.role === 'adult' || m.role === 'kid').length;
+  const llDays = localParkDays.filter((d) => !d.noPark && (d.llChoice ?? 'none') !== 'none').length;
+  const diningMeals = ([
+    [diningCounts.qsBreakfasts, 'quick-service breakfast'],
+    [diningCounts.qsDinners, 'quick-service dinner'],
+    [diningCounts.tsDinners, 'table-service dinner'],
+    [diningCounts.charBreakfasts, 'character breakfast'],
+    [diningCounts.charDinners, 'character dinner'],
+  ] as [number, string][]).filter(([n]) => n > 0).map(([n, w]) => plural(n, w));
+  const eventTickets = selectedSpecialEvents.reduce((sum, sel) => sum + sel.tickets, 0);
+  const partyLabel = [adults ? plural(adults, 'adult') : '', kids ? plural(kids, 'kid') : ''].filter(Boolean).join(' + ') || 'No party members';
+  const CAT_DETAILS: Record<string, string> = {
+    'bc-tickets': wantsTicketEstimate
+      ? `${partyLabel} × ${tDays}-day ticket${ticketParkHopper ? ' + Park Hopper' : ''}${ticketMWR ? ' − MWR discount' : ''}`
+      : 'Ticket estimate is off',
+    'bc-transport': `Arrival + departure for ${plural(transportPax, 'person')}`,
+    'bc-dining': diningMeals.length ? `${diningMeals.join(', ')} × party` : 'No meals entered',
+    'bc-ll': llDays ? `${plural(llDays, 'park day')} with Lightning Lane × ${plural(llPax, 'person')}` : 'No Lightning Lane days',
+    'bc-groceries': wantsGroceries ? `$${GROCERY_PER_PERSON_DAY}/person/day × ${plural(tripDays, 'day')} × ${plural(people, 'person')}` : 'Groceries are off',
+    'bc-memory-maker': wantsMemoryMaker ? `${anyPassholder ? 'Passholder' : 'Standard'} rate, whole party` : 'Memory Maker is off',
+    'bc-events': wantsSpecialEvents
+      ? `${plural(eventTickets, 'event ticket')}${(parseFloat(otherEventsBudget) || 0) > 0 ? ' + other events' : ''}`
+      : 'Special events are off',
+    'bc-golf': wantsGolf ? `${plural(Math.max(1, parseInt(golfers) || 0), 'golfer')} × ${plural(golfRounds.length, 'round')}` : 'Golf is off',
+    'bc-misc': 'Your snack amount',
+    'bc-gifts': 'Your souvenir amount',
+  };
+
+  const buildCatUpdates = (): CatUpdate[] => {
+    const round = (n: number) => Math.round(n);
+    // Each questionnaire-driven category: canonical id, display, amount, and whether to
+    // overwrite even when the amount is 0 (toggle categories own their value outright).
+    const list: CatUpdate[] = [
+    { id: 'bc-tickets', name: 'Tickets/Passes', icon: '🎫', amount: round(ticketEstimate), writeZero: true, match: (c) => c.id === 'bc-tickets' || c.name.toLowerCase().includes('ticket') || c.name.toLowerCase().includes('pass') },
+    { id: 'bc-transport', name: 'Transportation', icon: '✈️', amount: round(transportEstimate), writeZero: false, match: (c) => c.id === 'bc-transport' || c.name.toLowerCase().includes('transport') },
+    { id: 'bc-dining', name: 'Dining', icon: '🍽️', amount: round(diningEstimate), writeZero: false, match: (c) => c.id === 'bc-dining' || c.name.toLowerCase().includes('dining') || c.name.toLowerCase().includes('food') },
+    { id: 'bc-ll', name: 'Lightning Lane', icon: '⚡', amount: round(llEstimate), writeZero: false, match: (c) => c.id === 'bc-ll' || c.name.toLowerCase().includes('lightning') },
+    { id: 'bc-groceries', name: 'Groceries', icon: '🛒', amount: round(groceryEstimate), writeZero: true, match: (c) => c.id === 'bc-groceries' || c.name.toLowerCase().includes('grocer') },
+    { id: 'bc-memory-maker', name: 'Memory Maker', icon: '📸', amount: round(memoryMakerEstimate), writeZero: true, match: (c) => c.id === 'bc-memory-maker' || c.name.toLowerCase().includes('memory') },
+    { id: 'bc-events', name: 'Special Events', icon: '🎉', amount: round(specialEventsEstimate), writeZero: true, match: (c) => c.id === 'bc-events' || c.name.toLowerCase().includes('event') },
+    { id: 'bc-golf', name: 'Golfing', icon: '⛳', amount: round(golfEstimate), writeZero: true, match: (c) => c.id === 'bc-golf' || c.name.toLowerCase().includes('golf') },
+    { id: 'bc-misc', name: 'Misc / Snacks', icon: '🍦', amount: round(snackEstimate), writeZero: true, match: (c) => c.id === 'bc-misc' || c.name.toLowerCase().includes('snack') || c.name.toLowerCase().includes('misc') },
+    { id: 'bc-gifts', name: 'Gifts/Souvenirs', icon: '🛍️', amount: round(souvenirEstimate), writeZero: true, match: (c) => c.id === 'bc-gifts' || c.name.toLowerCase().includes('souvenir') || c.name.toLowerCase().includes('gift') },
+    ];
+    return list.map((u) => ({ ...u, detail: CAT_DETAILS[u.id] }));
+  };
+
+  // Same logic for the live preview and for Save, so the two always agree.
+  // Categories are matched by name (ids differ between trips), and amounts
+  // Trip Setup doesn't own are kept as they are on the Budget page.
+  const planCategoryAmounts = (updatesIn: CatUpdate[]) => {
+    const finalById: Record<string, number> = {};
+    budgetCategories.forEach((c) => { finalById[c.id] = c.plannedAmount; });
+    const updates: { id: string; amount: number }[] = [];
+    const additions: CatUpdate[] = [];
+    const ownerById: Record<string, CatUpdate> = {};
+    updatesIn.forEach((u) => {
+      const existing = budgetCategories.find(u.match);
+      const shouldWrite = u.amount > 0 || u.writeZero;
+      if (existing) {
+        if (shouldWrite) {
+          updates.push({ id: existing.id, amount: u.amount });
+          finalById[existing.id] = u.amount;
+          ownerById[existing.id] = u;
+        }
+      } else if (u.amount > 0) {
+        additions.push(u);
+        finalById[u.id] = u.amount;
+        ownerById[u.id] = u;
+      }
+    });
+    return { finalById, updates, additions, ownerById };
+  };
+
+  const previewPlan = planCategoryAmounts(buildCatUpdates());
   const overallBudgetPreview = Math.round(
-    otherCategoriesTotal + ticketEstimate + transportEstimate + diningEstimate + llEstimate +
-    groceryEstimate + memoryMakerEstimate + specialEventsEstimate + golfEstimate +
-    snackEstimate + souvenirEstimate
+    Object.values(previewPlan.finalById).reduce((a, b) => a + b, 0)
   );
+  // One row per category, in Budget-page order, for the "how it adds up" list.
+  const breakdownRows = [
+    ...budgetCategories.map((c) => ({ id: c.id, name: c.name, icon: c.icon ?? '' })),
+    ...previewPlan.additions.map((u) => ({ id: u.id, name: u.name, icon: u.icon })),
+  ].map((r) => {
+    const owner = previewPlan.ownerById[r.id];
+    return {
+      ...r,
+      amount: Math.round(previewPlan.finalById[r.id] ?? 0),
+      note: owner ? owner.detail ?? 'From Trip Setup' : 'Set on the Budget page',
+      fromSetup: !!owner,
+    };
+  });
+  const breakdownShown = breakdownRows.filter((r) => r.amount > 0);
+  const breakdownZero = breakdownRows.length - breakdownShown.length;
 
   return (
     <div className="space-y-6">
@@ -1156,6 +1217,33 @@ export default function TripSetup() {
           <p className="text-xs text-blue-300 mt-0.5">Sum of all budget categories</p>
         </div>
         <span className="text-3xl font-bold">${overallBudgetPreview.toLocaleString('en-US')}</span>
+      </div>
+
+      {/* How the estimate adds up */}
+      <div className="bg-white rounded-xl shadow-sm p-4 -mt-3">
+        <h2 className="font-bold text-gray-700 text-sm mb-2">How it adds up</h2>
+        {breakdownShown.length === 0 ? (
+          <p className="text-sm text-gray-400">Nothing estimated yet. Fill in the sections above.</p>
+        ) : (
+          <ul className="divide-y divide-gray-100">
+            {breakdownShown.map((r) => (
+              <li key={r.id} className="flex items-start justify-between gap-3 py-2">
+                <div className="min-w-0">
+                  <div className="text-sm text-gray-800">{r.icon && <span className="mr-1">{r.icon}</span>}{r.name}</div>
+                  <div className={`text-xs ${r.fromSetup ? 'text-gray-500' : 'text-blue-600'}`}>{r.note}</div>
+                </div>
+                <span className="text-sm font-semibold text-gray-800 shrink-0">${r.amount.toLocaleString('en-US')}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <div className="border-t border-gray-200 mt-1 pt-2 flex justify-between font-bold text-gray-800">
+          <span>Total</span>
+          <span>${overallBudgetPreview.toLocaleString('en-US')}</span>
+        </div>
+        {breakdownZero > 0 && (
+          <p className="text-xs text-gray-400 mt-1">{plural(breakdownZero, 'other category')} at $0 not shown.</p>
+        )}
       </div>
 
       <button
