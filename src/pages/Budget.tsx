@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import { Plus, Trash2, Edit2, Check, X, CreditCard, RotateCcw, PiggyBank, CheckCircle2, Circle } from 'lucide-react';
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, PieChart, Pie, Legend,
@@ -209,38 +210,17 @@ export default function Budget() {
                 <span className="font-semibold">− {formatCurrency(paidOffTotal)}</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-gray-600">Gift card balance</span>
-                <div className="flex items-center gap-2">
-                  <span className="text-gray-400 text-xs">$</span>
-                  <input
-                    type="number"
-                    min="0"
-                    step="0.01"
-                    value={giftCards || ''}
-                    placeholder="0.00"
-                    onChange={(e) => {
-                      if (trip) setTrip({ ...trip, giftCardBalance: parseFloat(e.target.value) || 0 });
-                    }}
-                    className="w-24 border border-gray-300 rounded px-2 py-0.5 text-sm text-right focus:outline-none focus:ring-1 focus:ring-blue-500"
-                  />
-                </div>
+                <span className="text-gray-600">🎁 Gift card balance left</span>
+                {giftCards > 0 ? (
+                  <span className={`font-semibold ${giftCardUsed > giftCards ? 'text-red-600' : 'text-green-700'}`}>
+                    {giftCardUsed > giftCards
+                      ? `Over by ${formatCurrency(giftCardUsed - giftCards)}`
+                      : `− ${formatCurrency(giftCardRemaining)}`}
+                  </span>
+                ) : (
+                  <Link to="/setup" className="text-xs text-blue-600 hover:underline">Add in Trip Setup</Link>
+                )}
               </div>
-              {giftCards > 0 && (
-                <>
-                  <div className="flex justify-between text-gray-500 pl-3">
-                    <span>Used (items paid with gift card)</span>
-                    <span>− {formatCurrency(giftCardUsed)}</span>
-                  </div>
-                  <div className="flex justify-between pl-3">
-                    <span className="text-gray-600">🎁 Gift card remaining</span>
-                    <span className={`font-semibold ${giftCardUsed > giftCards ? 'text-red-600' : 'text-green-700'}`}>
-                      {giftCardUsed > giftCards
-                        ? `Over by ${formatCurrency(giftCardUsed - giftCards)}`
-                        : formatCurrency(giftCardRemaining)}
-                    </span>
-                  </div>
-                </>
-              )}
               <div className="border-t pt-2 flex justify-between font-bold text-base">
                 <span>Still owed</span>
                 <span className={stillOwed > 0 ? 'text-amber-600' : 'text-green-700'}>{formatCurrency(stillOwed)}</span>
