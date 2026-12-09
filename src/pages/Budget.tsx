@@ -3,7 +3,7 @@ import { Plus, Trash2, Edit2, Check, X, CreditCard, RotateCcw, PiggyBank, CheckC
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, PieChart, Pie, Legend,
 } from 'recharts';
-import { useStore, isDefaultBudgetCategory } from '../store/useStore';
+import { useStore } from '../store/useStore';
 import { generateId } from '../utils/ids';
 import PaidAmountInput from '../components/PaidAmountInput';
 import { parkDayDisplay, travelTagLabel } from '../utils/parkDay';
@@ -88,7 +88,14 @@ export default function Budget() {
   const paidOffTotal = budgetCategories
     .filter((c) => isCatPaidOff(c))
     .reduce((sum, c) => sum + c.plannedAmount, 0);
-  const stillOwed = Math.max(0, planned - paidOffTotal - giftCards);
+  // Gift card spending = what's been paid on categories checked off with "Gift card".
+  const giftCardUsed = budgetCategories
+    .filter((c) => isCatPaidOff(c) && c.paymentMethod?.toLowerCase().includes('gift card'))
+    .reduce((sum, c) => sum + (catActuals[c.id] ?? 0), 0);
+  const giftCardRemaining = Math.max(0, giftCards - giftCardUsed);
+  // Paid items already count in paidOffTotal, so only the unused gift card balance
+  // can still cover what's left.
+  const stillOwed = Math.max(0, planned - paidOffTotal - giftCardRemaining);
   const pct = totalBudget > 0 ? Math.min(100, (actual / totalBudget) * 100) : 0;
   const budgetTarget = totalBudget || planned;
   const savedPct = budgetTarget > 0 ? Math.min(100, (totalSaved / budgetTarget) * 100) : 0;
@@ -201,7 +208,7 @@ export default function Budget() {
                 <span className="font-semibold">− {formatCurrency(paidOffTotal)}</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-gray-600">Gift cards applied</span>
+                <span className="text-gray-600">Gift card balance</span>
                 <div className="flex items-center gap-2">
                   <span className="text-gray-400 text-xs">$</span>
                   <input
@@ -217,6 +224,22 @@ export default function Budget() {
                   />
                 </div>
               </div>
+              {giftCards > 0 && (
+                <>
+                  <div className="flex justify-between text-gray-500 pl-3">
+                    <span>Used (items paid with gift card)</span>
+                    <span>− {formatCurrency(giftCardUsed)}</span>
+                  </div>
+                  <div className="flex justify-between pl-3">
+                    <span className="text-gray-600">🎁 Gift card remaining</span>
+                    <span className={`font-semibold ${giftCardUsed > giftCards ? 'text-red-600' : 'text-green-700'}`}>
+                      {giftCardUsed > giftCards
+                        ? `Over by ${formatCurrency(giftCardUsed - giftCards)}`
+                        : formatCurrency(giftCardRemaining)}
+                    </span>
+                  </div>
+                </>
+              )}
               <div className="border-t pt-2 flex justify-between font-bold text-base">
                 <span>Still owed</span>
                 <span className={stillOwed > 0 ? 'text-amber-600' : 'text-green-700'}>{formatCurrency(stillOwed)}</span>
@@ -280,7 +303,12 @@ export default function Budget() {
               </div>
               <div className="flex justify-between items-center">
                 <span className="text-gray-600">Gift cards</span>
-                <span className="font-semibold text-gray-700">{formatCurrency(giftCards)}</span>
+                <span className="font-semibold text-gray-700">
+                  {formatCurrency(giftCards)}
+                  {giftCards > 0 && giftCardUsed > 0 && (
+                    <span className="font-normal text-gray-400 text-xs ml-1">({formatCurrency(giftCardRemaining)} left)</span>
+                  )}
+                </span>
               </div>
               <div className="border-t pt-2 flex justify-between font-bold">
                 <span>Total saved</span>
@@ -396,21 +424,22 @@ export default function Budget() {
                         </button>
                       </>
                     )}
-                    {(!isDefaultBudgetCategory(cat) || isDuplicate(cat)) && (
-                      <button
-                        onClick={() => {
-                          const msg = isDuplicate(cat)
-                            ? `Remove this duplicate "${cat.name}"? Any expenses in it move to the other "${cat.name}".`
+                    <button
+                      onClick={() => {
+                        const count = expenses.filter((e) => e.categoryId === cat.id).length;
+                        const msg = isDuplicate(cat)
+                          ? `Remove this duplicate "${cat.name}"? Any expenses in it move to the other "${cat.name}".`
+                          : count > 0
+                            ? `Delete "${cat.name}" and its ${count} logged expense${count === 1 ? '' : 's'}?`
                             : `Delete "${cat.name}"?`;
-                          if (window.confirm(msg)) removeBudgetCategory(cat.id);
-                        }}
-                        className="text-gray-300 hover:text-red-400"
-                        title={isDuplicate(cat) ? 'Remove duplicate' : 'Delete category'}
-                        aria-label={`Delete ${cat.name}`}
-                      >
-                        <Trash2 size={14} />
-                      </button>
-                    )}
+                        if (window.confirm(msg)) removeBudgetCategory(cat.id);
+                      }}
+                      className="text-gray-300 hover:text-red-400"
+                      title="Delete category"
+                      aria-label={`Delete ${cat.name}`}
+                    >
+                      <Trash2 size={14} />
+                    </button>
                   </div>
                 </div>
                 <div className="bg-gray-100 rounded-full h-2 mb-2">
