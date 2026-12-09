@@ -6,7 +6,7 @@ import {
 } from 'lucide-react';
 import { useStore } from '../store/useStore';
 import { daysUntil, formatDate, isTripActive } from '../utils/dates';
-import { totalActual, totalPlanned, formatCurrency } from '../utils/budget';
+import { totalPlanned, formatCurrency } from '../utils/budget';
 import { parseISO, addDays, differenceInDays } from 'date-fns';
 import { format } from 'date-fns';
 import { loadTripSnapshot, saveTripSnapshot } from '../lib/sync';
@@ -170,8 +170,9 @@ export default function Dashboard() {
   const daysLeft = daysUntil(trip.startDate);
   const tripActive = isTripActive(trip.startDate, trip.endDate);
   const planned = totalPlanned(budgetCategories);
-  const actual = totalActual(budgetCategories);
-  const budgetPct = trip.overallBudget > 0 ? Math.min(100, (actual / trip.overallBudget) * 100) : 0;
+  // Live figures (same as the Budget page): plan = sum of categories, spent = logged expenses.
+  const actual = expenses.reduce((sum, e) => sum + e.amount, 0);
+  const budgetPct = planned > 0 ? Math.min(100, (actual / planned) * 100) : 0;
   const today = format(new Date(), 'yyyy-MM-dd');
 
   // ADR countdown: dining reservations open 60 days before trip start
@@ -365,7 +366,7 @@ export default function Dashboard() {
           <div className="mb-2">
             <div className="flex justify-between text-sm text-gray-600 mb-1">
               <span>{formatCurrency(actual)} spent</span>
-              <span>{formatCurrency(trip.overallBudget)} budget</span>
+              <span>{formatCurrency(planned)} budget</span>
             </div>
             <div className="bg-gray-100 rounded-full h-3">
               <div
@@ -377,7 +378,7 @@ export default function Dashboard() {
           </div>
           {planned > 0 && (
             <div className="text-sm text-gray-600">
-              {formatCurrency(planned)} planned · {formatCurrency(Math.max(0, trip.overallBudget - actual))} remaining
+              {formatCurrency(Math.max(0, planned - actual))} remaining
             </div>
           )}
         </div>

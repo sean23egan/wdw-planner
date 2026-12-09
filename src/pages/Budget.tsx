@@ -81,7 +81,8 @@ export default function Budget() {
 
   const planned = totalPlanned(budgetCategories);
   const actual = Object.values(catActuals).reduce((a, b) => a + b, 0);
-  const totalBudget = trip?.overallBudget ?? 0;
+  // The budget is always the live sum of category plans, so it matches Trip Setup.
+  const totalBudget = planned;
   const giftCards = trip?.giftCardBalance ?? 0;
   const savedCash = trip?.savedCash ?? 0;
   const totalSaved = savedCash + giftCards;

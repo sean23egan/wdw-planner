@@ -325,43 +325,16 @@ export default function TripSetup() {
     if (!name || !startDate || !endDate) return;
 
     const tripId = trip?.id ?? generateId();
-    const round = (n: number) => Math.round(n);
-    const diningEst = computeDiningEstimate(partyMembers, diningCounts);
-    const llEst = computeLLEstimate(partyMembers, localParkDays);
 
-    // Each questionnaire-driven category: canonical id, display, amount, and whether to
-    // overwrite even when the amount is 0 (toggle categories own their value outright).
-    const catUpdates: { id: string; name: string; icon: string; amount: number; writeZero: boolean; match: (c: { id: string; name: string }) => boolean }[] = [
-      { id: 'bc-tickets', name: 'Tickets/Passes', icon: '🎫', amount: round(ticketEstimate), writeZero: true, match: (c) => c.id === 'bc-tickets' || c.name.toLowerCase().includes('ticket') || c.name.toLowerCase().includes('pass') },
-      { id: 'bc-transport', name: 'Transportation', icon: '✈️', amount: round(transportEstimate), writeZero: false, match: (c) => c.id === 'bc-transport' || c.name.toLowerCase().includes('transport') },
-      { id: 'bc-dining', name: 'Dining', icon: '🍽️', amount: round(diningEst), writeZero: false, match: (c) => c.id === 'bc-dining' || c.name.toLowerCase().includes('dining') || c.name.toLowerCase().includes('food') },
-      { id: 'bc-ll', name: 'Lightning Lane', icon: '⚡', amount: round(llEst), writeZero: false, match: (c) => c.id === 'bc-ll' || c.name.toLowerCase().includes('lightning') },
-      { id: 'bc-groceries', name: 'Groceries', icon: '🛒', amount: round(groceryEstimate), writeZero: true, match: (c) => c.id === 'bc-groceries' || c.name.toLowerCase().includes('grocer') },
-      { id: 'bc-memory-maker', name: 'Memory Maker', icon: '📸', amount: round(memoryMakerEstimate), writeZero: true, match: (c) => c.id === 'bc-memory-maker' || c.name.toLowerCase().includes('memory') },
-      { id: 'bc-events', name: 'Special Events', icon: '🎉', amount: round(specialEventsEstimate), writeZero: true, match: (c) => c.id === 'bc-events' || c.name.toLowerCase().includes('event') },
-      { id: 'bc-golf', name: 'Golfing', icon: '⛳', amount: round(golfEstimate), writeZero: true, match: (c) => c.id === 'bc-golf' || c.name.toLowerCase().includes('golf') },
-      { id: 'bc-misc', name: 'Misc / Snacks', icon: '🍦', amount: round(snackEstimate), writeZero: true, match: (c) => c.id === 'bc-misc' || c.name.toLowerCase().includes('snack') || c.name.toLowerCase().includes('misc') },
-      { id: 'bc-gifts', name: 'Gifts/Souvenirs', icon: '🛍️', amount: round(souvenirEstimate), writeZero: true, match: (c) => c.id === 'bc-gifts' || c.name.toLowerCase().includes('souvenir') || c.name.toLowerCase().includes('gift') },
-    ];
+    const catUpdates = buildCatUpdates();
 
     const tDaysVal = Math.min(10, Math.max(1, parseInt(ticketDays) || 1));
     const store = useStore.getState();
-    const finalById: Record<string, number> = {};
-    budgetCategories.forEach((c) => { finalById[c.id] = c.plannedAmount; });
-
-    catUpdates.forEach((u) => {
-      const existing = budgetCategories.find(u.match);
-      const shouldWrite = u.amount > 0 || u.writeZero;
-      if (existing) {
-        if (shouldWrite) {
-          updateBudgetCategory(existing.id, { plannedAmount: u.amount });
-          finalById[existing.id] = u.amount;
-        }
-      } else if (u.amount > 0) {
-        store.addBudgetCategory({ id: u.id, name: u.name, plannedAmount: u.amount, actualAmount: 0, paidOff: false, icon: u.icon });
-        finalById[u.id] = u.amount;
-      }
-    });
+    const { finalById, updates, additions } = planCategoryAmounts(catUpdates);
+    updates.forEach((u) => updateBudgetCategory(u.id, { plannedAmount: u.amount }));
+    additions.forEach((u) =>
+      store.addBudgetCategory({ id: u.id, name: u.name, plannedAmount: u.amount, actualAmount: 0, paidOff: false, icon: u.icon })
+    );
 
     // Overall budget = live sum of every category's planned amount
     const overallBudget = Object.values(finalById).reduce((a, b) => a + b, 0);
@@ -431,16 +404,52 @@ export default function TripSetup() {
   const transportEstimate =
     transportLegCost(arrivalTransport, transportPax) + transportLegCost(departureTransport, transportPax);
 
-  // Live overall-budget preview: questionnaire estimates + any non-questionnaire
-  // categories already set elsewhere (Tickets, Lodging, custom).
-  const QUESTIONNAIRE_IDS = new Set(['bc-tickets', 'bc-transport', 'bc-dining', 'bc-ll', 'bc-groceries', 'bc-memory-maker', 'bc-events', 'bc-golf', 'bc-misc', 'bc-gifts']);
-  const otherCategoriesTotal = budgetCategories
-    .filter((c) => !QUESTIONNAIRE_IDS.has(c.id))
-    .reduce((s, c) => s + c.plannedAmount, 0);
+  type CatUpdate = { id: string; name: string; icon: string; amount: number; writeZero: boolean; match: (c: { id: string; name: string }) => boolean };
+
+  const buildCatUpdates = (): CatUpdate[] => {
+    const round = (n: number) => Math.round(n);
+    // Each questionnaire-driven category: canonical id, display, amount, and whether to
+    // overwrite even when the amount is 0 (toggle categories own their value outright).
+    return [
+    { id: 'bc-tickets', name: 'Tickets/Passes', icon: '🎫', amount: round(ticketEstimate), writeZero: true, match: (c) => c.id === 'bc-tickets' || c.name.toLowerCase().includes('ticket') || c.name.toLowerCase().includes('pass') },
+    { id: 'bc-transport', name: 'Transportation', icon: '✈️', amount: round(transportEstimate), writeZero: false, match: (c) => c.id === 'bc-transport' || c.name.toLowerCase().includes('transport') },
+    { id: 'bc-dining', name: 'Dining', icon: '🍽️', amount: round(diningEstimate), writeZero: false, match: (c) => c.id === 'bc-dining' || c.name.toLowerCase().includes('dining') || c.name.toLowerCase().includes('food') },
+    { id: 'bc-ll', name: 'Lightning Lane', icon: '⚡', amount: round(llEstimate), writeZero: false, match: (c) => c.id === 'bc-ll' || c.name.toLowerCase().includes('lightning') },
+    { id: 'bc-groceries', name: 'Groceries', icon: '🛒', amount: round(groceryEstimate), writeZero: true, match: (c) => c.id === 'bc-groceries' || c.name.toLowerCase().includes('grocer') },
+    { id: 'bc-memory-maker', name: 'Memory Maker', icon: '📸', amount: round(memoryMakerEstimate), writeZero: true, match: (c) => c.id === 'bc-memory-maker' || c.name.toLowerCase().includes('memory') },
+    { id: 'bc-events', name: 'Special Events', icon: '🎉', amount: round(specialEventsEstimate), writeZero: true, match: (c) => c.id === 'bc-events' || c.name.toLowerCase().includes('event') },
+    { id: 'bc-golf', name: 'Golfing', icon: '⛳', amount: round(golfEstimate), writeZero: true, match: (c) => c.id === 'bc-golf' || c.name.toLowerCase().includes('golf') },
+    { id: 'bc-misc', name: 'Misc / Snacks', icon: '🍦', amount: round(snackEstimate), writeZero: true, match: (c) => c.id === 'bc-misc' || c.name.toLowerCase().includes('snack') || c.name.toLowerCase().includes('misc') },
+    { id: 'bc-gifts', name: 'Gifts/Souvenirs', icon: '🛍️', amount: round(souvenirEstimate), writeZero: true, match: (c) => c.id === 'bc-gifts' || c.name.toLowerCase().includes('souvenir') || c.name.toLowerCase().includes('gift') },
+    ];
+  };
+
+  // Same logic for the live preview and for Save, so the two always agree.
+  // Categories are matched by name (ids differ between trips), and amounts
+  // Trip Setup doesn't own are kept as they are on the Budget page.
+  const planCategoryAmounts = (updatesIn: CatUpdate[]) => {
+    const finalById: Record<string, number> = {};
+    budgetCategories.forEach((c) => { finalById[c.id] = c.plannedAmount; });
+    const updates: { id: string; amount: number }[] = [];
+    const additions: CatUpdate[] = [];
+    updatesIn.forEach((u) => {
+      const existing = budgetCategories.find(u.match);
+      const shouldWrite = u.amount > 0 || u.writeZero;
+      if (existing) {
+        if (shouldWrite) {
+          updates.push({ id: existing.id, amount: u.amount });
+          finalById[existing.id] = u.amount;
+        }
+      } else if (u.amount > 0) {
+        additions.push(u);
+        finalById[u.id] = u.amount;
+      }
+    });
+    return { finalById, updates, additions };
+  };
+
   const overallBudgetPreview = Math.round(
-    otherCategoriesTotal + ticketEstimate + transportEstimate + diningEstimate + llEstimate +
-    groceryEstimate + memoryMakerEstimate + specialEventsEstimate + golfEstimate +
-    snackEstimate + souvenirEstimate
+    Object.values(planCategoryAmounts(buildCatUpdates()).finalById).reduce((a, b) => a + b, 0)
   );
 
   return (
