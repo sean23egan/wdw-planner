@@ -209,7 +209,19 @@ export const useStore = create<AppState>()(
           budgetCategories: s.budgetCategories.map((c) => (c.id === id ? { ...c, ...updates } : c)),
         })),
       removeBudgetCategory: (id) =>
-        set((s) => ({ budgetCategories: s.budgetCategories.filter((c) => c.id !== id) })),
+        set((s) => {
+          const cat = s.budgetCategories.find((c) => c.id === id);
+          // Removing a duplicate: move its expenses onto the same-named category that stays.
+          const twin = cat && s.budgetCategories.find(
+            (c) => c.id !== id && c.name.trim().toLowerCase() === cat.name.trim().toLowerCase()
+          );
+          return {
+            budgetCategories: s.budgetCategories.filter((c) => c.id !== id),
+            expenses: twin
+              ? s.expenses.map((e) => (e.categoryId === id ? { ...e, categoryId: twin.id } : e))
+              : s.expenses,
+          };
+        }),
       addExpense: (expense) =>
         set((s) => ({ expenses: [...s.expenses, expense] })),
       removeExpense: (id) =>

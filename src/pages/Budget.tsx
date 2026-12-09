@@ -57,6 +57,9 @@ export default function Budget() {
   const isCatPaidOff = (c: { id: string; plannedAmount: number; paidOff: boolean }) =>
     c.paidOff || isPaidByExpenses(c);
 
+  const isDuplicate = (cat: { id: string; name: string }) =>
+    budgetCategories.some((c) => c.id !== cat.id && c.name.trim().toLowerCase() === cat.name.trim().toLowerCase());
+
   const PaidCheckbox = ({ cat, size = 22 }: { cat: typeof budgetCategories[number]; size?: number }) => {
     const paid = isCatPaidOff(cat);
     // Paid purely through logged expenses: un-checking wouldn't change anything.
@@ -393,8 +396,18 @@ export default function Budget() {
                         </button>
                       </>
                     )}
-                    {!isDefaultBudgetCategory(cat) && (
-                      <button onClick={() => removeBudgetCategory(cat.id)} className="text-gray-300 hover:text-red-400" title="Delete category">
+                    {(!isDefaultBudgetCategory(cat) || isDuplicate(cat)) && (
+                      <button
+                        onClick={() => {
+                          const msg = isDuplicate(cat)
+                            ? `Remove this duplicate "${cat.name}"? Any expenses in it move to the other "${cat.name}".`
+                            : `Delete "${cat.name}"?`;
+                          if (window.confirm(msg)) removeBudgetCategory(cat.id);
+                        }}
+                        className="text-gray-300 hover:text-red-400"
+                        title={isDuplicate(cat) ? 'Remove duplicate' : 'Delete category'}
+                        aria-label={`Delete ${cat.name}`}
+                      >
                         <Trash2 size={14} />
                       </button>
                     )}
