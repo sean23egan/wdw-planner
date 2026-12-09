@@ -43,6 +43,7 @@ interface AppState {
   removeBudgetCategory: (id: string) => void;
   addExpense: (expense: Expense) => void;
   removeExpense: (id: string) => void;
+  updateExpense: (id: string, updates: Partial<Expense>) => void;
   toggleCategoryPaid: (id: string) => void;
   setCategoryPaidAmount: (id: string, totalPaid: number) => void;
 
@@ -228,6 +229,8 @@ export const useStore = create<AppState>()(
         set((s) => ({ expenses: [...s.expenses, expense] })),
       removeExpense: (id) =>
         set((s) => ({ expenses: s.expenses.filter((e) => e.id !== id) })),
+      updateExpense: (id, updates) =>
+        set((s) => ({ expenses: s.expenses.map((e) => (e.id === id ? { ...e, ...updates } : e)) })),
       // One-tap paid toggle. Marking paid logs an expense for whatever is still
       // unpaid so totals stay accurate; un-marking removes that auto expense.
       toggleCategoryPaid: (id) =>

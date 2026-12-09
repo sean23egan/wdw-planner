@@ -30,6 +30,7 @@ export default function Budget() {
   const restoreMissingBudgetCategories = useStore((s) => s.restoreMissingBudgetCategories);
   const addExpense = useStore((s) => s.addExpense);
   const removeExpense = useStore((s) => s.removeExpense);
+  const updateExpense = useStore((s) => s.updateExpense);
   const toggleCategoryPaid = useStore((s) => s.toggleCategoryPaid);
   const setCategoryPaidAmount = useStore((s) => s.setCategoryPaidAmount);
 
@@ -44,6 +45,32 @@ export default function Budget() {
   const [expDesc, setExpDesc] = useState('');
   const [expDate, setExpDate] = useState(new Date().toISOString().split('T')[0]);
   const [expMethod, setExpMethod] = useState('');
+
+  // Editing a logged expense (one at a time)
+  const [editExpId, setEditExpId] = useState<string | null>(null);
+  const [editExp, setEditExp] = useState({ categoryId: '', amount: '', description: '', date: '', paymentMethod: '' });
+  const startEditExpense = (e: typeof expenses[number]) => {
+    setEditExpId(e.id);
+    setEditExp({
+      categoryId: e.categoryId,
+      amount: String(e.amount),
+      description: e.description,
+      date: e.date,
+      paymentMethod: e.paymentMethod ?? '',
+    });
+  };
+  const saveEditExpense = () => {
+    const amount = parseFloat(editExp.amount);
+    if (!editExpId || !amount || amount <= 0 || !editExp.description.trim()) return;
+    updateExpense(editExpId, {
+      categoryId: editExp.categoryId,
+      amount: Math.round(amount * 100) / 100,
+      description: editExp.description.trim(),
+      date: editExp.date,
+      paymentMethod: editExp.paymentMethod || undefined,
+    });
+    setEditExpId(null);
+  };
 
   // Computed actuals from expenses
   const catActuals = Object.fromEntries(
@@ -676,6 +703,70 @@ export default function Budget() {
             <div className="space-y-2">
               {sortedExpenses.map((exp) => {
                 const cat = budgetCategories.find((c) => c.id === exp.categoryId);
+                if (editExpId === exp.id) {
+                  const field = 'w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500';
+                  return (
+                    <div key={exp.id} className="bg-white rounded-xl shadow-sm p-3 border border-blue-200 space-y-2">
+                      <input
+                        type="text"
+                        value={editExp.description}
+                        onChange={(e) => setEditExp((v) => ({ ...v, description: e.target.value }))}
+                        aria-label="Description"
+                        className={field}
+                      />
+                      <div className="grid grid-cols-2 gap-2">
+                        <input
+                          type="number" min="0" step="0.01" inputMode="decimal"
+                          value={editExp.amount}
+                          onChange={(e) => setEditExp((v) => ({ ...v, amount: e.target.value }))}
+                          aria-label="Amount"
+                          className={field}
+                        />
+                        <input
+                          type="date"
+                          value={editExp.date}
+                          onChange={(e) => setEditExp((v) => ({ ...v, date: e.target.value }))}
+                          aria-label="Date"
+                          className={field}
+                        />
+                        <select
+                          value={editExp.categoryId}
+                          onChange={(e) => setEditExp((v) => ({ ...v, categoryId: e.target.value }))}
+                          aria-label="Category"
+                          className={field}
+                        >
+                          {budgetCategories.map((c) => (
+                            <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
+                          ))}
+                        </select>
+                        <select
+                          value={editExp.paymentMethod}
+                          onChange={(e) => setEditExp((v) => ({ ...v, paymentMethod: e.target.value }))}
+                          aria-label="Paid with"
+                          className={field}
+                        >
+                          <option value="">Not specified</option>
+                          {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
+                        </select>
+                      </div>
+                      <div className="flex gap-2">
+                        <button
+                          onClick={saveEditExpense}
+                          disabled={!(parseFloat(editExp.amount) > 0) || !editExp.description.trim()}
+                          className="flex-1 bg-blue-700 text-white rounded-lg py-1.5 text-sm font-medium hover:bg-blue-800 disabled:opacity-50 flex items-center justify-center gap-1"
+                        >
+                          <Check size={14} /> Save
+                        </button>
+                        <button
+                          onClick={() => setEditExpId(null)}
+                          className="bg-gray-100 text-gray-600 rounded-lg px-4 py-1.5 text-sm font-medium hover:bg-gray-200"
+                        >
+                          Cancel
+                        </button>
+                      </div>
+                    </div>
+                  );
+                }
                 return (
                   <div key={exp.id} className="bg-white rounded-xl shadow-sm p-3 flex items-center gap-3 border border-gray-100">
                     <div className="flex-1 min-w-0">
@@ -688,7 +779,20 @@ export default function Budget() {
                       </div>
                     </div>
                     <span className="font-bold text-gray-800 shrink-0">{formatCurrency(exp.amount)}</span>
-                    <button onClick={() => removeExpense(exp.id)} className="text-gray-300 hover:text-red-400 shrink-0">
+                    <button
+                      onClick={() => startEditExpense(exp)}
+                      className="text-gray-400 hover:text-blue-600 shrink-0 p-1"
+                      aria-label={`Edit ${exp.description}`}
+                      title="Edit expense"
+                    >
+                      <Edit2 size={14} />
+                    </button>
+                    <button
+                      onClick={() => removeExpense(exp.id)}
+                      className="text-gray-300 hover:text-red-400 shrink-0 p-1"
+                      aria-label={`Delete ${exp.description}`}
+                      title="Delete expense"
+                    >
                       <Trash2 size={14} />
                     </button>
                   </div>
