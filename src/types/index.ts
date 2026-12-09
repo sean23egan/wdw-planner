@@ -61,6 +61,8 @@ export interface Trip {
   giftCardBalance?: number;
   savedCash?: number;
   diningCounts?: DiningCounts;
+  /** Per-person meal prices the user changed from the defaults. */
+  diningRates?: Record<string, number>;
   arrivalTransport?: TransportMode;
   departureTransport?: TransportMode;
   // Ticket estimator

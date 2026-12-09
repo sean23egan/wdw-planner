@@ -148,14 +148,15 @@ const SPECIAL_EVENTS_LIST = [
   { id: 'vip-tour',       name: 'VIP Private Tour (7 hr min)',            emoji: '🎩', season: 'Year-round',   price: 2450, note: '~$175–$450/hr × 7 hr min; enter 1 ticket' },
 ];
 
-// Pricing with tax/tip baked in (matches Budget.tsx DINING_RATES)
+// Default per-person pricing with tax/tip baked in. Users can override each one.
 const DINING_RATES = {
   qsBreakfastAdult: 22, qsBreakfastKid: 13,
   qsDinnerAdultAlcohol: 49, qsDinnerAdultNonAlcohol: 31, qsDinnerKid: 19,
-  tableServiceDinnerAdult: 145, tableServiceDinnerKid: 23,
+  tableServiceDinnerAdult: 75, tableServiceDinnerKid: 23,
   characterBreakfastAdult: 73, characterBreakfastKid: 47,
   characterDinnerAdult: 111, characterDinnerKid: 66,
 };
+type DiningRateKey = keyof typeof DINING_RATES;
 
 export default function TripSetup() {
   const navigate = useNavigate();
@@ -177,6 +178,8 @@ export default function TripSetup() {
   const [partyMembers, setPartyMembers] = useState<PartyMember[]>(trip?.partyMembers ?? []);
   const [memberEmails, setMemberEmails] = useState<Record<string, string>>({});
   const [diningCounts, setDiningCounts] = useState<DiningCounts>(trip?.diningCounts ?? DEFAULT_DINING);
+  const [diningRates, setDiningRates] = useState<Record<DiningRateKey, number>>({ ...DINING_RATES, ...(trip?.diningRates ?? {}) });
+  const diningRatesCustomised = (Object.keys(DINING_RATES) as DiningRateKey[]).some((k) => diningRates[k] !== DINING_RATES[k]);
   const [arrivalTransport, setArrivalTransport] = useState<TransportMode>(trip?.arrivalTransport ?? 'none');
   const [departureTransport, setDepartureTransport] = useState<TransportMode>(trip?.departureTransport ?? 'none');
   // Ticket estimator state
@@ -259,6 +262,29 @@ export default function TripSetup() {
     else { setShareStatus('sent'); setShareEmail(''); setTimeout(() => setShareStatus('idle'), 3000); }
   };
 
+  const rateInput = (key: DiningRateKey, label: string) => (
+    <label className="inline-flex items-center gap-0.5 whitespace-nowrap">
+      {label} $
+      <input
+        type="number"
+        inputMode="decimal"
+        min="0"
+        value={diningRates[key] || ''}
+        onChange={(e) => setDiningRates((prev) => ({ ...prev, [key]: Math.max(0, parseFloat(e.target.value) || 0) }))}
+        aria-label={`${label} price`}
+        className={`w-11 border rounded px-1 py-0 text-xs text-right [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none focus:outline-none focus:ring-1 focus:ring-blue-500 ${
+          diningRates[key] !== DINING_RATES[key] ? 'border-blue-300 bg-blue-50 text-blue-800' : 'border-gray-200 text-gray-600'
+        }`}
+      />
+    </label>
+  );
+  const ratePair = (adultKey: DiningRateKey, kidKey: DiningRateKey) => (
+    <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs text-gray-400 mt-1">
+      {rateInput(adultKey, 'Adult')}
+      {rateInput(kidKey, 'Kid')}
+    </div>
+  );
+
   const setDC = (field: keyof DiningCounts, value: number | boolean) => {
     setDiningCounts((prev) => ({ ...prev, [field]: value }));
   };
@@ -267,14 +293,14 @@ export default function TripSetup() {
     const adults = members.filter((m) => m.role === 'adult').length;
     const kids = members.filter((m) => m.role === 'kid').length;
     return (
-      dc.qsBreakfasts * (adults * DINING_RATES.qsBreakfastAdult + kids * DINING_RATES.qsBreakfastKid) +
+      dc.qsBreakfasts * (adults * diningRates.qsBreakfastAdult + kids * diningRates.qsBreakfastKid) +
       dc.qsDinners * (
-        adults * (dc.qsDinnerAlcohol ? DINING_RATES.qsDinnerAdultAlcohol : DINING_RATES.qsDinnerAdultNonAlcohol) +
-        kids * DINING_RATES.qsDinnerKid
+        adults * (dc.qsDinnerAlcohol ? diningRates.qsDinnerAdultAlcohol : diningRates.qsDinnerAdultNonAlcohol) +
+        kids * diningRates.qsDinnerKid
       ) +
-      dc.tsDinners * (adults * DINING_RATES.tableServiceDinnerAdult + kids * DINING_RATES.tableServiceDinnerKid) +
-      dc.charBreakfasts * (adults * DINING_RATES.characterBreakfastAdult + kids * DINING_RATES.characterBreakfastKid) +
-      dc.charDinners * (adults * DINING_RATES.characterDinnerAdult + kids * DINING_RATES.characterDinnerKid)
+      dc.tsDinners * (adults * diningRates.tableServiceDinnerAdult + kids * diningRates.tableServiceDinnerKid) +
+      dc.charBreakfasts * (adults * diningRates.characterBreakfastAdult + kids * diningRates.characterBreakfastKid) +
+      dc.charDinners * (adults * diningRates.characterDinnerAdult + kids * diningRates.characterDinnerKid)
     );
   };
 
@@ -351,6 +377,11 @@ export default function TripSetup() {
       giftCardBalance: trip?.giftCardBalance,
       savedCash: trip?.savedCash,
       diningCounts,
+      diningRates: Object.fromEntries(
+        (Object.keys(DINING_RATES) as DiningRateKey[])
+          .filter((k) => diningRates[k] !== DINING_RATES[k])
+          .map((k) => [k, diningRates[k]])
+      ),
       arrivalTransport,
       departureTransport,
       wantsTicketEstimate,
@@ -693,7 +724,16 @@ export default function TripSetup() {
       <div className="bg-white rounded-xl shadow-sm p-4 space-y-4">
         <div>
           <h2 className="font-bold text-gray-700">Dining Estimate</h2>
-          <p className="text-xs text-gray-400 mt-0.5">Enter how many meals of each type to auto-calculate your Dining budget.</p>
+          <p className="text-xs text-gray-400 mt-0.5">Enter how many meals of each type to auto-calculate your Dining budget. Prices are per person, including tax and tip. Tap a price to change it.</p>
+          {diningRatesCustomised && (
+            <button
+              type="button"
+              onClick={() => setDiningRates({ ...DINING_RATES })}
+              className="text-xs text-blue-600 hover:underline mt-1"
+            >
+              Reset to default prices
+            </button>
+          )}
         </div>
 
         <div className="grid grid-cols-2 gap-x-4 gap-y-3">
@@ -706,7 +746,7 @@ export default function TripSetup() {
               onChange={(e) => setDC('qsBreakfasts', parseInt(e.target.value) || 0)}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
-            <p className="text-xs text-gray-400 mt-0.5">Adult $22 · Kid $13</p>
+            {ratePair('qsBreakfastAdult', 'qsBreakfastKid')}
           </div>
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">QS Dinners</label>
@@ -717,6 +757,7 @@ export default function TripSetup() {
               onChange={(e) => setDC('qsDinners', parseInt(e.target.value) || 0)}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
+            {ratePair('qsDinnerAdultNonAlcohol', 'qsDinnerKid')}
             <label className="flex items-center gap-1.5 mt-1 text-xs text-gray-500 cursor-pointer">
               <input
                 type="checkbox"
@@ -724,8 +765,11 @@ export default function TripSetup() {
                 onChange={(e) => setDC('qsDinnerAlcohol', e.target.checked)}
                 className="rounded"
               />
-              With alcohol (+$18/adult)
+              With alcohol
             </label>
+            {diningCounts.qsDinnerAlcohol && (
+              <div className="text-xs text-gray-400 mt-1">{rateInput('qsDinnerAdultAlcohol', 'Adult w/ drinks')}</div>
+            )}
           </div>
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Table Service Dinners</label>
@@ -736,7 +780,7 @@ export default function TripSetup() {
               onChange={(e) => setDC('tsDinners', parseInt(e.target.value) || 0)}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
-            <p className="text-xs text-gray-400 mt-0.5">Adult $145 · Kid $23</p>
+            {ratePair('tableServiceDinnerAdult', 'tableServiceDinnerKid')}
           </div>
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Character Breakfasts</label>
@@ -747,7 +791,7 @@ export default function TripSetup() {
               onChange={(e) => setDC('charBreakfasts', parseInt(e.target.value) || 0)}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
-            <p className="text-xs text-gray-400 mt-0.5">Adult $73 · Kid $47</p>
+            {ratePair('characterBreakfastAdult', 'characterBreakfastKid')}
           </div>
           <div>
             <label className="block text-xs font-medium text-gray-600 mb-1">Character Dinners</label>
@@ -758,7 +802,7 @@ export default function TripSetup() {
               onChange={(e) => setDC('charDinners', parseInt(e.target.value) || 0)}
               className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
             />
-            <p className="text-xs text-gray-400 mt-0.5">Adult $111 · Kid $66</p>
+            {ratePair('characterDinnerAdult', 'characterDinnerKid')}
           </div>
         </div>
 
