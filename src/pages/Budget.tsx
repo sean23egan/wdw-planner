@@ -7,6 +7,7 @@ import {
 import { useStore } from '../store/useStore';
 import { generateId } from '../utils/ids';
 import PaidAmountInput from '../components/PaidAmountInput';
+import { PAYMENT_METHODS, isGiftCard } from '../data/paymentMethods';
 import { parkDayDisplay, travelTagLabel } from '../utils/parkDay';
 import { totalPlanned, formatCurrency } from '../utils/budget';
 import { formatDate, tripDateRange } from '../utils/dates';
@@ -42,6 +43,7 @@ export default function Budget() {
   const [expAmount, setExpAmount] = useState('');
   const [expDesc, setExpDesc] = useState('');
   const [expDate, setExpDate] = useState(new Date().toISOString().split('T')[0]);
+  const [expMethod, setExpMethod] = useState('');
 
   // Computed actuals from expenses
   const catActuals = Object.fromEntries(
@@ -91,9 +93,14 @@ export default function Budget() {
     .filter((c) => isCatPaidOff(c))
     .reduce((sum, c) => sum + c.plannedAmount, 0);
   // Gift card spending = what's been paid on categories checked off with "Gift card".
-  const giftCardUsed = budgetCategories
-    .filter((c) => isCatPaidOff(c) && c.paymentMethod?.toLowerCase().includes('gift card'))
-    .reduce((sum, c) => sum + (catActuals[c.id] ?? 0), 0);
+  // Gift card spending: each expense's own payment method, or (for expenses with
+  // none) the method picked when its category was checked off as paid.
+  const giftCardUsed = expenses
+    .filter((e) => {
+      const cat = budgetCategories.find((c) => c.id === e.categoryId);
+      return isGiftCard(e.paymentMethod ?? (cat?.paidOff ? cat.paymentMethod : undefined));
+    })
+    .reduce((sum, e) => sum + e.amount, 0);
   const giftCardRemaining = Math.max(0, giftCards - giftCardUsed);
   // Paid items already count in paidOffTotal, so only the unused gift card balance
   // can still cover what's left.
@@ -122,7 +129,7 @@ export default function Budget() {
   const handleAddExpense = () => {
     if (!expAmount || !expDesc || !expCatId) return;
     const amount = parseFloat(expAmount);
-    addExpense({ id: generateId(), categoryId: expCatId, amount, date: expDate, description: expDesc });
+    addExpense({ id: generateId(), categoryId: expCatId, amount, date: expDate, description: expDesc, paymentMethod: expMethod || undefined });
     setExpAmount('');
     setExpDesc('');
   };
@@ -629,14 +636,28 @@ export default function Budget() {
                 className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
               />
             </div>
-            <div>
-              <label className="text-xs font-medium text-gray-600 mb-1 block">Date</label>
-              <input
-                type="date"
-                value={expDate}
-                onChange={(e) => setExpDate(e.target.value)}
-                className="w-full border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
-              />
+            <div className="grid grid-cols-2 gap-3">
+              <div>
+                <label className="text-xs font-medium text-gray-600 mb-1 block">Date</label>
+                <input
+                  type="date"
+                  value={expDate}
+                  onChange={(e) => setExpDate(e.target.value)}
+                  className="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                />
+              </div>
+              <div>
+                <label htmlFor="exp-method" className="text-xs font-medium text-gray-600 mb-1 block">Paid with</label>
+                <select
+                  id="exp-method"
+                  value={expMethod}
+                  onChange={(e) => setExpMethod(e.target.value)}
+                  className="w-full border border-gray-300 rounded-lg px-2 py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                >
+                  <option value="">Not specified</option>
+                  {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
+                </select>
+              </div>
             </div>
             <button
               onClick={handleAddExpense}
@@ -661,6 +682,9 @@ export default function Budget() {
                       <div className="font-medium text-gray-800 text-sm truncate">{exp.description}</div>
                       <div className="text-xs text-gray-500 mt-0.5">
                         {exp.date} · {cat?.icon} {cat?.name ?? 'Unknown'}
+                        {(exp.paymentMethod ?? (exp.autoPaid ? cat?.paymentMethod : undefined)) && (
+                          <> · {exp.paymentMethod ?? cat?.paymentMethod}</>
+                        )}
                       </div>
                     </div>
                     <span className="font-bold text-gray-800 shrink-0">{formatCurrency(exp.amount)}</span>

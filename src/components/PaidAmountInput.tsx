@@ -1,15 +1,5 @@
 import { useState } from 'react';
-
-const PAYMENT_METHODS = [
-  '💳 Credit card',
-  '🏰 Disney Visa',
-  '🏦 Debit card',
-  '💵 Cash',
-  '🎁 Gift card',
-  '⭐ Rewards / points',
-  '📱 Venmo / PayPal',
-  'Other',
-];
+import { PAYMENT_METHODS } from '../data/paymentMethods';
 
 interface Props {
   /** Total currently recorded as paid for the category. */
