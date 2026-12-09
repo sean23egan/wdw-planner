@@ -11,6 +11,7 @@ import { parseISO, addDays, differenceInDays } from 'date-fns';
 import { format } from 'date-fns';
 import { loadTripSnapshot, saveTripSnapshot } from '../lib/sync';
 import { parkDayDisplay, travelTagLabel } from '../utils/parkDay';
+import { PAYMENT_METHODS } from '../data/paymentMethods';
 import { generateId } from '../utils/ids';
 
 // ── Seasonal Orlando weather averages ────────────────────────────────────────
@@ -98,6 +99,7 @@ export default function Dashboard() {
   // Daily spending tracker state
   const [spendAmount, setSpendAmount] = useState('');
   const [spendCat, setSpendCat] = useState('');
+  const [spendMethod, setSpendMethod] = useState('');
   const [spendNote, setSpendNote] = useState('');
   const [spendAdded, setSpendAdded] = useState(false);
 
@@ -128,6 +130,7 @@ export default function Dashboard() {
       amount,
       date: format(new Date(), 'yyyy-MM-dd'),
       description: spendNote || 'In-park expense',
+      paymentMethod: spendMethod || undefined,
     });
     setSpendAmount('');
     setSpendNote('');
@@ -296,6 +299,15 @@ export default function Dashboard() {
               {budgetCategories.map((c) => (
                 <option key={c.id} value={c.id}>{c.icon} {c.name}</option>
               ))}
+            </select>
+            <select
+              value={spendMethod}
+              onChange={(e) => setSpendMethod(e.target.value)}
+              aria-label="Paid with"
+              className="flex-1 min-w-32 border border-gray-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            >
+              <option value="">Paid with…</option>
+              {PAYMENT_METHODS.map((m) => <option key={m} value={m}>{m}</option>)}
             </select>
             <input
               type="text" placeholder="Note (optional)" value={spendNote}

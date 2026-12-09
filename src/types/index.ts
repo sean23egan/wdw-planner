@@ -167,6 +167,7 @@ export interface Expense {
   description: string;
   /** Created automatically by the one-tap "Mark paid" checkbox. */
   autoPaid?: boolean;
+  paymentMethod?: string;
 }
 
 export interface PackingItem {

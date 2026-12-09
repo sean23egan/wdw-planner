@@ -1,4 +1,4 @@
-import { differenceInCalendarDays, parseISO, format, isToday as dfnsIsToday, isWithinInterval } from 'date-fns';
+import { differenceInCalendarDays, parseISO, format, isToday as dfnsIsToday, isWithinInterval, endOfDay } from 'date-fns';
 
 export function daysUntil(dateStr: string): number {
   const target = parseISO(dateStr);
@@ -35,7 +35,7 @@ export function isTripActive(start: string, end: string): boolean {
   const today = new Date();
   return isWithinInterval(today, {
     start: parseISO(start),
-    end: parseISO(end),
+    end: endOfDay(parseISO(end)), // the whole last day counts
   });
 }
 
